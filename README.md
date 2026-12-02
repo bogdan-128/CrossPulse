@@ -104,4 +104,4 @@ class CrossPulseManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
 ---
 
 ## 📄 License
-Licensed under the MIT License.
+Copyright (c) 2026 Bogdan Pandele. All Rights Reserved.
