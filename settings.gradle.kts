@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "CrossPulse"
 include(":app")
- 
+project(":app").projectDir = file("android-wearos/app")

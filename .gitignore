@@ -11,3 +11,10 @@ android-wearos/build/
 android-wearos/.gradle/
 android-wearos/.idea/
 android-wearos/local.properties
+
+# Xcode / iOS
+xcuserdata/
+*.xcuserstate
+DerivedData/
+ios/build/
+.swiftpm/
