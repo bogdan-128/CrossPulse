@@ -1,0 +1,13 @@
+*.iml
+.gradle/
+.idea/
+.DS_Store
+/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+android-wearos/build/
+android-wearos/.gradle/
+android-wearos/.idea/
+android-wearos/local.properties
