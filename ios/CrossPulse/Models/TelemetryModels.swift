@@ -162,6 +162,8 @@ nonisolated struct SyncLogEntry: Identifiable, Equatable, Sendable {
         case ble = "BLE"
         case healthKit = "Health"
         case workout = "Workout"
+        case sleep = "Sleep"
+        case hrv = "HRV"
         case error = "Warning"
     }
 
@@ -182,9 +184,15 @@ nonisolated struct CharacteristicSubscriptionState: Equatable, Sendable {
     var heartRateSubscribed = false
     var stepCountSubscribed = false
     var workoutSubscribed = false
+    var sleepStateSubscribed = false
+    var hrvSubscribed = false
 
     var allSubscribed: Bool {
-        heartRateSubscribed && stepCountSubscribed && workoutSubscribed
+        heartRateSubscribed &&
+        stepCountSubscribed &&
+        workoutSubscribed &&
+        sleepStateSubscribed &&
+        hrvSubscribed
     }
 }
 
@@ -196,5 +204,6 @@ nonisolated struct HealthDashboardSummary: Equatable, Sendable {
     var averageHeartRateToday: Int?
     var recentHeartRates: [HeartRateSamplePoint] = []
     var recentWorkouts: [WorkoutHistoryRecord] = []
+    var latestSleepSession: SleepSummaryTelemetry?
     var lastRefreshed: Date?
 }

@@ -342,8 +342,8 @@
 				INFOPLIST_FILE = CrossPulse/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CrossPulse;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "CrossPulse uses Bluetooth to connect to your Wear OS smartwatch and receive live heart rate, step count, and workout telemetry.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "CrossPulse reads your heart rate, step count, active energy, and workouts from Apple Health to display your daily progress and history.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "CrossPulse saves heart rate samples, step counts, and workouts received from your Wear OS smartwatch into Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "CrossPulse reads health data to show your activity, sleep state, and HRV context.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "CrossPulse saves heart rate, steps, workouts, and completed watch sleep intervals to Apple Health.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -389,8 +389,8 @@
 				INFOPLIST_FILE = CrossPulse/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CrossPulse;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "CrossPulse uses Bluetooth to connect to your Wear OS smartwatch and receive live heart rate, step count, and workout telemetry.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "CrossPulse reads your heart rate, step count, active energy, and workouts from Apple Health to display your daily progress and history.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "CrossPulse saves heart rate samples, step counts, and workouts received from your Wear OS smartwatch into Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "CrossPulse reads health data to show your activity, sleep state, and HRV context.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "CrossPulse saves heart rate, steps, workouts, and completed watch sleep intervals to Apple Health.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

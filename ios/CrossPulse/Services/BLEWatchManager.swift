@@ -13,6 +13,8 @@ final class BLEWatchManager {
     private(set) var isSimulatingWatch = false
     private(set) var packetsReceivedCount = 0
     private(set) var lastPacketDate: Date?
+    private(set) var latestSleepState: SleepStateTelemetry?
+    private(set) var latestHRVReading: HRVReadingTelemetry?
 
     var filterByCrossPulseService = true
     var autoConnectToCrossPulse = true
@@ -20,6 +22,8 @@ final class BLEWatchManager {
     var onHeartRateData: ((Data) -> Void)?
     var onStepCountData: ((Data) -> Void)?
     var onWorkoutData: ((Data) -> Void)?
+    var onSleepStateData: ((Data) -> Void)?
+    var onHRVData: ((Data) -> Void)?
     var onLogEvent: ((SyncLogEntry.Kind, String) -> Void)?
     var onDisconnected: ((String?) -> Void)?
 
@@ -29,6 +33,8 @@ final class BLEWatchManager {
     private var activePeripheral: CBPeripheral?
     private var rssiPollingTask: Task<Void, Never>?
     private var simulationTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectEnabled = false
 
     init() {
         delegateBridge.owner = self
@@ -73,6 +79,9 @@ final class BLEWatchManager {
         guard let centralManager, let peripheral = peripheralsByID[watch.id] else {
             return
         }
+        reconnectEnabled = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
         centralManager.stopScan()
         activePeripheral = peripheral
         peripheral.delegate = delegateBridge
@@ -83,6 +92,9 @@ final class BLEWatchManager {
     }
 
     func disconnect() {
+        reconnectEnabled = false
+        reconnectTask?.cancel()
+        reconnectTask = nil
         if isSimulatingWatch {
             stopDemoStream()
             return
@@ -119,15 +131,25 @@ final class BLEWatchManager {
         subscriptions = CharacteristicSubscriptionState(
             heartRateSubscribed: true,
             stepCountSubscribed: true,
-            workoutSubscribed: true
+            workoutSubscribed: true,
+            sleepStateSubscribed: true,
+            hrvSubscribed: true
         )
         connectionStatus = .connected(simWatch.name)
-        onLogEvent?(.ble, "Started simulated Wear OS BLE stream (FFE0–FFE3)")
+        onLogEvent?(.ble, "Started simulated Wear OS BLE stream (FFE0–FFE6)")
 
         simulationTask?.cancel()
         simulationTask = Task { @MainActor [weak self] in
             var steps = 1200
             var tick = 0
+            let now = Date()
+            let demoSleepEnd = Calendar.current.date(byAdding: .hour, value: -2, to: now) ?? now.addingTimeInterval(-7200)
+            let demoSleepState = SleepStateTelemetry(
+                status: .asleep,
+                stateChangedAt: demoSleepEnd
+            )
+            let demoSleepData = CrossPulsePacketDecoder.encodeSleepState(demoSleepState)
+
             while !Task.isCancelled {
                 guard let self else { return }
 
@@ -165,6 +187,27 @@ final class BLEWatchManager {
                 self.onStepCountData?(stepData)
                 self.onWorkoutData?(workoutData)
 
+                if tick == 0 || tick % 20 == 0 {
+                    self.handleCharacteristicValue(
+                        characteristicUUID: CrossPulseUUIDs.sleepState,
+                        data: demoSleepData,
+                        errorDescription: nil
+                    )
+                }
+
+                if tick == 0 || tick % 8 == 0 {
+                    let hrvReading = HRVReadingTelemetry(
+                        sampleDate: Date(),
+                        rmssdMillis: Double.random(in: 42.0...51.5)
+                    )
+                    let hrvData = CrossPulsePacketDecoder.encodeHRVReading(hrvReading)
+                    self.handleCharacteristicValue(
+                        characteristicUUID: CrossPulseUUIDs.hrv,
+                        data: hrvData,
+                        errorDescription: nil
+                    )
+                }
+
                 tick += 1
                 try? await Task.sleep(for: .milliseconds(1500))
             }
@@ -196,6 +239,7 @@ final class BLEWatchManager {
             resetConnectionState(reason: "Bluetooth turned off")
         case .poweredOn:
             bluetoothState = .poweredOn
+            scheduleReconnectIfNeeded()
         @unknown default:
             bluetoothState = .unknown
         }
@@ -253,6 +297,7 @@ final class BLEWatchManager {
         let message = errorDescription ?? "Unable to connect to \(name)"
         onLogEvent?(.error, "Connection failed: \(message)")
         resetConnectionState(reason: message)
+        scheduleReconnectIfNeeded()
     }
 
     fileprivate func handleDisconnectedPeripheral(id: UUID, name: String, errorDescription: String?) {
@@ -260,6 +305,7 @@ final class BLEWatchManager {
         let message = errorDescription ?? "Disconnected from \(name)"
         onLogEvent?(.ble, message)
         resetConnectionState(reason: errorDescription)
+        scheduleReconnectIfNeeded()
     }
 
     fileprivate func handleDiscoveredServices(peripheralID: UUID, errorDescription: String?) {
@@ -304,7 +350,7 @@ final class BLEWatchManager {
         }
     }
 
-    fileprivate func handleNotificationStateUpdate(
+    func handleNotificationStateUpdate(
         characteristicUUID: CBUUID,
         isNotifying: Bool,
         errorDescription: String?
@@ -320,15 +366,19 @@ final class BLEWatchManager {
             subscriptions.stepCountSubscribed = isNotifying
         case CrossPulseUUIDs.workout:
             subscriptions.workoutSubscribed = isNotifying
+        case CrossPulseUUIDs.sleepState:
+            subscriptions.sleepStateSubscribed = isNotifying
+        case CrossPulseUUIDs.hrv:
+            subscriptions.hrvSubscribed = isNotifying
         default:
             break
         }
         if subscriptions.allSubscribed {
-            onLogEvent?(.ble, "Subscribed to Heart Rate (FFE1), Steps (FFE2), and Workout (FFE3)")
+            onLogEvent?(.ble, "Subscribed to Heart Rate (FFE1), Steps (FFE2), Workout (FFE3), HRV (FFE5), and Sleep State (FFE6)")
         }
     }
 
-    fileprivate func handleCharacteristicValue(
+    func handleCharacteristicValue(
         characteristicUUID: CBUUID,
         data: Data?,
         errorDescription: String?
@@ -347,6 +397,16 @@ final class BLEWatchManager {
             onStepCountData?(data)
         case CrossPulseUUIDs.workout:
             onWorkoutData?(data)
+        case CrossPulseUUIDs.sleepState:
+            if let decoded = CrossPulsePacketDecoder.decodeSleepState(from: data) {
+                latestSleepState = decoded
+            }
+            onSleepStateData?(data)
+        case CrossPulseUUIDs.hrv:
+            if let decoded = CrossPulsePacketDecoder.decodeHRVReading(from: data) {
+                latestHRVReading = decoded
+            }
+            onHRVData?(data)
         default:
             break
         }
@@ -373,6 +433,24 @@ final class BLEWatchManager {
         }
     }
 
+    private func scheduleReconnectIfNeeded() {
+        guard reconnectEnabled, autoConnectToCrossPulse, centralManager?.state == .poweredOn else {
+            return
+        }
+        reconnectTask?.cancel()
+        reconnectTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled,
+                  let self,
+                  self.reconnectEnabled,
+                  self.autoConnectToCrossPulse,
+                  self.activePeripheral == nil
+            else { return }
+            self.startScanning()
+            self.reconnectTask = nil
+        }
+    }
+
     private func resetConnectionState(reason: String?) {
         rssiPollingTask?.cancel()
         rssiPollingTask = nil
@@ -380,6 +458,8 @@ final class BLEWatchManager {
         connectedWatchID = nil
         connectedRSSI = nil
         subscriptions = CharacteristicSubscriptionState()
+        latestSleepState = nil
+        latestHRVReading = nil
         if let reason, !reason.isEmpty {
             connectionStatus = .failed(reason)
         } else {

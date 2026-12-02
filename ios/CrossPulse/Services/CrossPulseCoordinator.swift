@@ -11,6 +11,8 @@ final class CrossPulseCoordinator {
     private(set) var watchStepCount: Int?
     private(set) var sessionSyncedSteps = 0
     private(set) var liveWorkout: WorkoutTelemetry = .idle
+    private(set) var latestSleepState: SleepStateTelemetry?
+    private(set) var latestHRVReading: HRVReadingTelemetry?
     private(set) var liveHeartRateHistory: [HeartRateSamplePoint] = []
     private(set) var syncLogs: [SyncLogEntry] = []
     private(set) var totalSyncedHeartRateCount = 0
@@ -23,6 +25,10 @@ final class CrossPulseCoordinator {
     private var lastSavedHeartRateDate: Date?
     private var lastSavedHeartRateBPM: Int?
     private var lastHealthRefreshDate: Date?
+    private var lastLoggedSleepStateDate: Date?
+    private var lastLoggedHRVSampleDate: Date?
+    private var activeSleepStartDate: Date?
+    private var lastSavedSleepStartDate: Date?
 
     private var activeWorkoutDraft: ActiveWorkoutDraft?
 
@@ -101,6 +107,12 @@ final class CrossPulseCoordinator {
         }
         bleManager.onWorkoutData = { [weak self] data in
             self?.processWorkoutPacket(data)
+        }
+        bleManager.onSleepStateData = { [weak self] data in
+            self?.processSleepStatePacket(data)
+        }
+        bleManager.onHRVData = { [weak self] data in
+            self?.processHRVPacket(data)
         }
         bleManager.onLogEvent = { [weak self] kind, message in
             self?.appendLog(kind, message)
@@ -220,6 +232,82 @@ final class CrossPulseCoordinator {
                 self.appendLog(.error, "Step sync failed: \(error)")
             }
         }
+    }
+
+    private func processSleepStatePacket(_ data: Data) {
+        guard let state = CrossPulsePacketDecoder.decodeSleepState(from: data) else {
+            return
+        }
+
+        let previousState = latestSleepState
+        latestSleepState = state
+        guard lastLoggedSleepStateDate != state.stateChangedAt else {
+            return
+        }
+        lastLoggedSleepStateDate = state.stateChangedAt
+        appendLog(.sleep, "Received sleep state: \(state.status.displayName)")
+
+        if state.status == .asleep,
+           previousState?.status != .asleep {
+            activeSleepStartDate = state.stateChangedAt
+            return
+        }
+
+        guard state.status == .awake,
+              let startDate = activeSleepStartDate,
+              state.stateChangedAt > startDate
+        else {
+            return
+        }
+
+        activeSleepStartDate = nil
+        guard lastSavedSleepStartDate != startDate else {
+            return
+        }
+        lastSavedSleepStartDate = startDate
+
+        let endDate = state.stateChangedAt
+        guard autoSyncToHealth else {
+            appendLog(.sleep, "Sleep interval captured but Apple Health sync is disabled")
+            return
+        }
+
+        let deviceName = bleManager.connectionStatus.connectedDeviceName ?? "Wear OS Watch"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await self.healthManager.saveSleepSession(
+                startDate: startDate,
+                endDate: endDate,
+                deviceName: deviceName
+            )
+            switch result {
+            case .saved:
+                let minutes = Int(endDate.timeIntervalSince(startDate) / 60)
+                self.appendLog(.healthKit, "Saved \(minutes)m sleep interval to Apple Health")
+                await self.refreshSummaryIfStale()
+            case .alreadySynced:
+                break
+            case .unauthorized:
+                self.appendLog(.sleep, "Sleep captured; grant Apple Health sleep write access to save it")
+            case .invalidData:
+                self.appendLog(.error, "Sleep interval was invalid and was not saved")
+            case .failed:
+                self.appendLog(.error, "Sleep sync failed: \(self.healthManager.lastSyncError ?? "Unknown error")")
+            }
+        }
+    }
+
+    private func processHRVPacket(_ data: Data) {
+        guard let reading = CrossPulsePacketDecoder.decodeHRVReading(from: data) else {
+            return
+        }
+
+        latestHRVReading = reading
+        guard lastLoggedHRVSampleDate != reading.sampleDate else {
+            return
+        }
+        lastLoggedHRVSampleDate = reading.sampleDate
+        appendLog(.hrv, "Received HRV context: \(reading.formattedRMSSD) RMSSD")
     }
 
     private func processWorkoutPacket(_ data: Data) {

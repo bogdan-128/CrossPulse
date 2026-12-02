@@ -9,10 +9,12 @@ import kotlinx.coroutines.flow.StateFlow
 class HealthDataRepository(context: Context) {
     private val sensorHealthManager = SensorHealthManager(context)
 
-    val heartRate: StateFlow<Int> = sensorHealthManager.heartRate
+    val heartRate: StateFlow<HeartRateReading> = sensorHealthManager.heartRate
     val stepCount: StateFlow<Int> = sensorHealthManager.stepCount
     val workoutState: StateFlow<WorkoutState> = sensorHealthManager.workoutState
     val isSimulating: StateFlow<Boolean> = sensorHealthManager.isSimulating
+    val sleepState: StateFlow<SleepStateReading> = sensorHealthManager.sleepState
+    val sleepStateMonitoringStatus: StateFlow<String> = sensorHealthManager.sleepStateMonitoringStatus
 
     fun startMonitoring() {
         sensorHealthManager.startListening()

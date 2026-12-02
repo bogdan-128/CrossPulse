@@ -153,6 +153,16 @@ struct ConnectionSettingsView: View {
                 detail: "UTF-8 \"TYPE:SECONDS\"",
                 active: ble.subscriptions.workoutSubscribed
             )
+            characteristicRow(
+                title: "Sleep State (FFE6)",
+                detail: "5-byte status and LE Unix timestamp",
+                active: ble.subscriptions.sleepStateSubscribed
+            )
+            characteristicRow(
+                title: "HRV Context (FFE5)",
+                detail: "6-byte LE RMSSD in milliseconds",
+                active: ble.subscriptions.hrvSubscribed
+            )
 
             LabeledContent("Packets Received") {
                 Text("\(ble.packetsReceivedCount)")
@@ -201,6 +211,8 @@ struct ConnectionSettingsView: View {
             LabeledContent("Heart Rate", value: "0000FFE1 (Int32 LE)")
             LabeledContent("Step Count", value: "0000FFE2 (Int32 LE)")
             LabeledContent("Workout", value: "0000FFE3 (UTF-8)")
+            LabeledContent("HRV", value: "0000FFE5 (6-byte LE RMSSD)")
+            LabeledContent("Sleep State", value: "0000FFE6 (5-byte LE)")
         }
         .font(.caption)
     }

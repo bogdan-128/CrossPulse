@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,8 +40,11 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import com.crosspulse.CrossPulseApplication
 import com.crosspulse.HealthBleServer
 import com.crosspulse.HealthDataRepository
+import com.crosspulse.UserSleepStatus
+import com.crosspulse.WearHealthService
 import com.crosspulse.WorkoutType
 import com.crosspulse.presentation.theme.CrossPulseTheme
 
@@ -54,8 +56,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        repository = HealthDataRepository(applicationContext)
-        bleServer = HealthBleServer(applicationContext)
+        val runtime = (application as CrossPulseApplication).runtime
+        repository = runtime.healthDataRepository
+        bleServer = runtime.bleServer
 
         setContent {
             CrossPulseTheme {
@@ -66,13 +69,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        repository.startMonitoring()
+        val heartRatePermission = if (Build.VERSION.SDK_INT >= 36) {
+            "android.permission.health.READ_HEART_RATE"
+        } else {
+            Manifest.permission.BODY_SENSORS
+        }
+        val hasBluetoothPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        if (
+            checkSelfPermission(heartRatePermission) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED &&
+            hasBluetoothPermission
+        ) {
+            WearHealthService.start(this)
+        }
     }
 
-    override fun onStop() {
-        super.onStop()
-        repository.stopMonitoring()
-    }
 }
 
 @Composable
@@ -82,24 +94,34 @@ fun CrossPulseWearApp(
 ) {
     val context = LocalContext.current
 
-    val heartRate by repository.heartRate.collectAsState()
+    val heartRatePermission = if (Build.VERSION.SDK_INT >= 36) {
+        "android.permission.health.READ_HEART_RATE"
+    } else {
+        Manifest.permission.BODY_SENSORS
+    }
+
+    val heartRateReading by repository.heartRate.collectAsState()
+    val heartRate = heartRateReading.bpm
     val stepCount by repository.stepCount.collectAsState()
     val workoutState by repository.workoutState.collectAsState()
     val isSimulating by repository.isSimulating.collectAsState()
+    val sleepState by repository.sleepState.collectAsState()
+    val sleepStateMonitoringStatus by repository.sleepStateMonitoringStatus.collectAsState()
+    var heartRatePermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, heartRatePermission) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var requiredPermissionsGranted by remember { mutableStateOf(false) }
 
     val isAdvertising by bleServer.isAdvertising.collectAsState()
     val isConnected by bleServer.isConnected.collectAsState()
     val connectedDeviceName by bleServer.connectedDeviceName.collectAsState()
-
-    var sensorsGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
-        )
-    }
+    val bleStatusMessage by bleServer.statusMessage.collectAsState()
 
     val requiredPermissions = remember {
         mutableListOf(
-            Manifest.permission.BODY_SENSORS,
             Manifest.permission.ACTIVITY_RECOGNITION
         ).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -110,39 +132,47 @@ fun CrossPulseWearApp(
         }.toTypedArray()
     }
 
+    val heartRatePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        heartRatePermissionGranted = granted ||
+            ContextCompat.checkSelfPermission(context, heartRatePermission) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        sensorsGranted = results[Manifest.permission.BODY_SENSORS] == true
-        if (sensorsGranted) {
-            repository.startMonitoring()
+    ) { _ ->
+        requiredPermissionsGranted = requiredPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
     }
 
     LaunchedEffect(Unit) {
-        val allGranted = requiredPermissions.all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        heartRatePermissionGranted =
+            ContextCompat.checkSelfPermission(context, heartRatePermission) ==
+                PackageManager.PERMISSION_GRANTED
+        if (!heartRatePermissionGranted) {
+            heartRatePermissionLauncher.launch(heartRatePermission)
         }
-        if (!allGranted) {
-            permissionLauncher.launch(requiredPermissions)
+    }
+
+    LaunchedEffect(heartRatePermissionGranted) {
+        if (!heartRatePermissionGranted) return@LaunchedEffect
+
+        val ungranted = requiredPermissions.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (ungranted.isNotEmpty()) {
+            permissionLauncher.launch(ungranted.toTypedArray())
         } else {
-            sensorsGranted = true
+            requiredPermissionsGranted = true
         }
     }
 
-    LaunchedEffect(heartRate) {
-        if (heartRate > 0) bleServer.notifyHeartRate(heartRate)
-    }
-    LaunchedEffect(stepCount) {
-        if (stepCount > 0) bleServer.notifySteps(stepCount)
-    }
-    LaunchedEffect(workoutState) {
-        bleServer.notifyWorkout(workoutState.type.name, workoutState.durationSeconds)
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            bleServer.stopAdvertisingAndServer()
+    LaunchedEffect(heartRatePermissionGranted, requiredPermissionsGranted) {
+        if (heartRatePermissionGranted && requiredPermissionsGranted) {
+            WearHealthService.start(context)
         }
     }
 
@@ -169,25 +199,24 @@ fun CrossPulseWearApp(
                     }
                 }
 
-                // Permissions Warning Card (if Body Sensors not granted)
-                if (!sensorsGranted) {
+                if (!heartRatePermissionGranted) {
                     item {
                         Card(
                             onClick = {
-                                permissionLauncher.launch(requiredPermissions)
+                                heartRatePermissionLauncher.launch(heartRatePermission)
                             },
                             modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                             transformation = SurfaceTransformation(transformationSpec)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(
-                                    text = "PERMISSION REQUIRED",
+                                    text = "HEART RATE PERMISSION REQUIRED",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFFF5252)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Tap to grant Body Sensors permission",
+                                    text = "Tap to allow heart rate access",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -206,7 +235,12 @@ fun CrossPulseWearApp(
                                 true
                             }
                             if (!allBleGranted) {
-                                permissionLauncher.launch(requiredPermissions)
+                                val ungranted = requiredPermissions.filter {
+                                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                                }
+                                if (ungranted.isNotEmpty()) {
+                                    permissionLauncher.launch(ungranted.toTypedArray())
+                                }
                             } else {
                                 if (!isAdvertising) {
                                     bleServer.startAdvertisingAndServer()
@@ -227,12 +261,14 @@ fun CrossPulseWearApp(
                             Spacer(modifier = Modifier.height(4.dp))
                             val statusText = when {
                                 isConnected -> "Connected: ${connectedDeviceName ?: "iOS App"}"
-                                isAdvertising -> "Broadcasting (Ready for iOS)..."
-                                else -> "BLE Offline (Tap to Pair)"
+                                isAdvertising -> "Advertising — connect from the phone app"
+                                bleStatusMessage != null -> bleStatusMessage!!
+                                else -> "Offline (tap to advertise)"
                             }
                             val statusColor = when {
                                 isConnected -> Color(0xFF4CAF50)
                                 isAdvertising -> Color(0xFFFF9800)
+                                bleStatusMessage?.startsWith("Starting") == true -> Color(0xFFFF9800)
                                 else -> Color(0xFFE57373)
                             }
                             Text(
@@ -303,6 +339,33 @@ fun CrossPulseWearApp(
                     }
                 }
 
+                item {
+                    Card(
+                        onClick = {},
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text(
+                                text = "STRESS CONTEXT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "Live stress context requires Samsung Health Sensor SDK inter-beat intervals (IBI). Standard Wear OS sensors provide pulse, but not IBI.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "HRV is context only, not a medical stress score.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
                 // Workout Controls Card
                 item {
                     Card(
@@ -352,6 +415,37 @@ fun CrossPulseWearApp(
                                 ) {
                                     Text("Stop Workout")
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Sleep status is intentionally the final card in the watch list.
+                item {
+                    Card(
+                        onClick = {},
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text("SLEEP", style = MaterialTheme.typography.labelSmall)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val statusText = when (sleepState.status) {
+                                UserSleepStatus.ASLEEP -> "Watch detected asleep"
+                                UserSleepStatus.AWAKE -> "Watch detected awake"
+                                UserSleepStatus.UNKNOWN -> "Sleep status unavailable"
+                            }
+                            Text(statusText, style = MaterialTheme.typography.titleMedium)
+                            Text(sleepStateMonitoringStatus, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "Health Services provides a high-level asleep/awake state only; detailed sleep sessions and stages are not exposed by this watch API.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (sleepState.stateChangedAtMillis > 0) {
+                                Text(
+                                    "Changed ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sleepState.stateChangedAtMillis))}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         }
                     }

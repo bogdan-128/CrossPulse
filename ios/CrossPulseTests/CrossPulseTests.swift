@@ -78,6 +78,38 @@ struct CrossPulseTests {
         #expect(reset.updatedBaseline == 50)
     }
 
+    @Test func decodesSleepAndHRVPacketsWithExactLengths() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let sleep = SleepStateTelemetry(status: .asleep, stateChangedAt: start)
+        let sleepData = CrossPulsePacketDecoder.encodeSleepState(sleep)
+        let decodedSleep = CrossPulsePacketDecoder.decodeSleepState(from: sleepData)
+        #expect(decodedSleep == sleep)
+        #expect(CrossPulsePacketDecoder.decodeSleepState(from: Data(repeating: 0, count: 4)) == nil)
+        #expect(CrossPulsePacketDecoder.decodeSleepState(from: sleepData + Data([0])) == nil)
+
+        let hrv = HRVReadingTelemetry(sampleDate: start, rmssdMillis: 48.25)
+        let hrvData = CrossPulsePacketDecoder.encodeHRVReading(hrv)
+        let decodedHRV = CrossPulsePacketDecoder.decodeHRVReading(from: hrvData)
+        #expect(decodedHRV == hrv)
+        #expect(CrossPulsePacketDecoder.decodeHRVReading(from: Data(repeating: 0, count: 5)) == nil)
+        #expect(CrossPulsePacketDecoder.decodeHRVReading(from: hrvData + Data([0])) == nil)
+    }
+
+    @Test @MainActor func coordinatorReceivesSleepAndHRVTelemetry() {
+        let coordinator = CrossPulseCoordinator()
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let sleep = SleepStateTelemetry(status: .asleep, stateChangedAt: start)
+        let hrv = HRVReadingTelemetry(sampleDate: start, rmssdMillis: 46.5)
+
+        coordinator.bleManager.onSleepStateData?(CrossPulsePacketDecoder.encodeSleepState(sleep))
+        coordinator.bleManager.onHRVData?(CrossPulsePacketDecoder.encodeHRVReading(hrv))
+
+        #expect(coordinator.latestSleepState == sleep)
+        #expect(coordinator.latestHRVReading == hrv)
+        #expect(coordinator.syncLogs.contains { $0.kind == .sleep })
+        #expect(coordinator.syncLogs.contains { $0.kind == .hrv })
+    }
+
     @Test @MainActor func coordinatorUpdatesLiveTelemetryFromBLEPackets() {
         let coordinator = CrossPulseCoordinator()
 

@@ -48,8 +48,9 @@ dependencies {
     implementation(libs.ui.tooling.preview)
     implementation(libs.wear.tooling.preview)
     
-    // Health Connect & Coroutines
+    // Health Connect, Health Services & Coroutines
     implementation(libs.health.connect.client)
+    implementation(libs.health.services.client)
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
 

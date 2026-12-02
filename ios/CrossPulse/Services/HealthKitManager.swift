@@ -24,7 +24,16 @@ enum HealthAuthorizationState: Equatable {
 
 @Observable
 final class HealthKitManager {
+    enum SleepSaveResult: Equatable {
+        case saved
+        case alreadySynced
+        case unauthorized
+        case invalidData
+        case failed
+    }
+
     private(set) var authorizationState: HealthAuthorizationState = .notDetermined
+    private(set) var sleepAuthorizationState: HealthAuthorizationState = .notDetermined
     private(set) var summary = HealthDashboardSummary()
     private(set) var isRefreshing = false
     private(set) var lastSyncError: String?
@@ -36,14 +45,16 @@ final class HealthKitManager {
         HKQuantityType(.heartRate),
         HKQuantityType(.stepCount),
         HKQuantityType(.activeEnergyBurned),
-        HKWorkoutType.workoutType()
+        HKWorkoutType.workoutType(),
+        HKCategoryType(.sleepAnalysis)
     ]
 
     private let readTypes: Set<HKObjectType> = [
         HKQuantityType(.heartRate),
         HKQuantityType(.stepCount),
         HKQuantityType(.activeEnergyBurned),
-        HKWorkoutType.workoutType()
+        HKWorkoutType.workoutType(),
+        HKCategoryType(.sleepAnalysis)
     ]
 
     init() {
@@ -52,29 +63,45 @@ final class HealthKitManager {
         } else {
             self.healthStore = nil
             self.authorizationState = .unavailable
+            self.sleepAuthorizationState = .unavailable
         }
     }
 
     func checkAuthorizationStatus() async {
         guard let healthStore else {
             authorizationState = .unavailable
+            sleepAuthorizationState = .unavailable
             return
         }
 
         let heartRateWriteStatus = healthStore.authorizationStatus(for: HKQuantityType(.heartRate))
         let stepsWriteStatus = healthStore.authorizationStatus(for: HKQuantityType(.stepCount))
         let workoutWriteStatus = healthStore.authorizationStatus(for: HKWorkoutType.workoutType())
+        let sleepWriteStatus = healthStore.authorizationStatus(for: HKCategoryType(.sleepAnalysis))
+
+        switch sleepWriteStatus {
+        case .sharingAuthorized:
+            sleepAuthorizationState = .authorized
+        case .sharingDenied:
+            sleepAuthorizationState = .denied
+        case .notDetermined:
+            sleepAuthorizationState = .notDetermined
+        @unknown default:
+            sleepAuthorizationState = .notDetermined
+        }
 
         if heartRateWriteStatus == .sharingAuthorized ||
             stepsWriteStatus == .sharingAuthorized ||
-            workoutWriteStatus == .sharingAuthorized {
+            workoutWriteStatus == .sharingAuthorized ||
+            sleepWriteStatus == .sharingAuthorized {
             authorizationState = .authorized
             return
         }
 
         if heartRateWriteStatus == .sharingDenied &&
             stepsWriteStatus == .sharingDenied &&
-            workoutWriteStatus == .sharingDenied {
+            workoutWriteStatus == .sharingDenied &&
+            sleepWriteStatus == .sharingDenied {
             authorizationState = .denied
             return
         }
@@ -102,6 +129,7 @@ final class HealthKitManager {
     func requestAuthorization() async -> Bool {
         guard let healthStore else {
             authorizationState = .unavailable
+            sleepAuthorizationState = .unavailable
             lastSyncError = "Apple Health is not available on this device."
             return false
         }
@@ -178,6 +206,45 @@ final class HealthKitManager {
         } catch {
             lastSyncError = error.localizedDescription
             return false
+        }
+    }
+
+    func saveSleepSession(
+        startDate: Date,
+        endDate: Date,
+        deviceName: String
+    ) async -> SleepSaveResult {
+        guard let healthStore else {
+            return .unauthorized
+        }
+        guard sleepAuthorizationState == .authorized else {
+            return .unauthorized
+        }
+        guard endDate > startDate else {
+            return .invalidData
+        }
+
+        let sample = HKCategorySample(
+            type: HKCategoryType(.sleepAnalysis),
+            value: HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+            start: startDate,
+            end: endDate,
+            metadata: [
+                HKMetadataKeyWasUserEntered: false,
+                HKMetadataKeyTimeZone: TimeZone.current.identifier,
+                "CrossPulseWatchName": deviceName,
+                "CrossPulseSleepSource": "Wear OS asleep-to-awake interval"
+            ]
+        )
+
+        do {
+            try await healthStore.save(sample)
+            lastPushDate = Date()
+            lastSyncError = nil
+            return .saved
+        } catch {
+            lastSyncError = error.localizedDescription
+            return .failed
         }
     }
 

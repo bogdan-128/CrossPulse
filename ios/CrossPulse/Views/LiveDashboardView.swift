@@ -13,6 +13,8 @@ struct LiveDashboardView: View {
                     statusBannerRow
                     heartRateHeroCard
                     metricsGrid
+                    SleepCard(sleepState: coordinator.latestSleepState)
+                    StressContextCard(hrvReading: coordinator.latestHRVReading)
                     quickActionsCard
                     recentActivityCard
                 }
@@ -429,8 +431,88 @@ struct LiveDashboardView: View {
             return .pink
         case .workout:
             return .orange
+        case .sleep:
+            return .indigo
+        case .hrv:
+            return .purple
         case .error:
             return .red
         }
+    }
+}
+
+private struct SleepCard: View {
+    let sleepState: SleepStateTelemetry?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Sleep", systemImage: sleepState?.status.systemImageName ?? "bed.double.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+
+            healthMetric(
+                title: "Status",
+                value: sleepState?.status.displayName ?? "Waiting",
+                detail: sleepState.map {
+                    $0.stateChangedAt.formatted(date: .abbreviated, time: .shortened)
+                } ?? "No watch state yet",
+                color: .indigo
+            )
+        }
+        .padding(16)
+        .crossPulseCard(tint: .indigo)
+    }
+
+    private func healthMetric(
+        title: String,
+        value: String,
+        detail: String,
+        color: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(color)
+            Text(value)
+                .font(.title3.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(detail)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct StressContextCard: View {
+    let hrvReading: HRVReadingTelemetry?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Stress Context", systemImage: "waveform.path.ecg")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.purple)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(hrvReading?.formattedRMSSD ?? "No HRV")
+                    .font(.title3.weight(.bold))
+                Text(
+                    hrvReading.map {
+                        "RMSSD • \($0.sampleDate.formatted(date: .abbreviated, time: .shortened))"
+                    } ?? "The watch is not sending an HRV reading"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Text("HRV/RMSSD is context only, not a medical stress score.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .crossPulseCard(tint: .purple)
     }
 }

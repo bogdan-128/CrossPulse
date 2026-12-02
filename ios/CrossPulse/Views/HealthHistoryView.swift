@@ -12,6 +12,7 @@ struct HealthHistoryView: View {
                 }
 
                 todaySummarySection
+                watchTelemetrySection
                 heartRateHistorySection
                 workoutsSection
                 syncLogSection
@@ -123,6 +124,54 @@ struct HealthHistoryView: View {
 
             if let lastRefreshed = summary.lastRefreshed {
                 Text("Synced with HealthKit \(lastRefreshed, style: .relative) ago")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var watchTelemetrySection: some View {
+        Section("Wear OS Health Data") {
+            if let sleep = coordinator.latestSleepState {
+                LabeledContent {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(sleep.status.displayName)
+                            .fontWeight(.semibold)
+                        Text(sleep.stateChangedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Sleep State", systemImage: sleep.status.systemImageName)
+                        .foregroundStyle(.indigo)
+                }
+                Text("The watch reports high-level asleep/awake state only; detailed sleep sessions and stages are not available from its current Wear OS API.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("No sleep state received from the watch yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let hrv = coordinator.latestHRVReading {
+                LabeledContent {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(hrv.formattedRMSSD)
+                            .fontWeight(.semibold)
+                        Text(hrv.sampleDate, format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("HRV (RMSSD)", systemImage: "waveform.path.ecg")
+                        .foregroundStyle(.purple)
+                }
+                Text("RMSSD is shown as context and is not a stress diagnosis.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("No recent HRV reading received from the watch.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
