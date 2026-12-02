@@ -91,7 +91,11 @@ fun CrossPulseWearApp(
     val isConnected by bleServer.isConnected.collectAsState()
     val connectedDeviceName by bleServer.connectedDeviceName.collectAsState()
 
-    var permissionsGranted by remember { mutableStateOf(false) }
+    var sensorsGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     val requiredPermissions = remember {
         mutableListOf(
@@ -109,7 +113,10 @@ fun CrossPulseWearApp(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        permissionsGranted = results.values.all { it }
+        sensorsGranted = results[Manifest.permission.BODY_SENSORS] == true
+        if (sensorsGranted) {
+            repository.startMonitoring()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -119,7 +126,7 @@ fun CrossPulseWearApp(
         if (!allGranted) {
             permissionLauncher.launch(requiredPermissions)
         } else {
-            permissionsGranted = true
+            sensorsGranted = true
         }
     }
 
@@ -162,14 +169,50 @@ fun CrossPulseWearApp(
                     }
                 }
 
+                // Permissions Warning Card (if Body Sensors not granted)
+                if (!sensorsGranted) {
+                    item {
+                        Card(
+                            onClick = {
+                                permissionLauncher.launch(requiredPermissions)
+                            },
+                            modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                            transformation = SurfaceTransformation(transformationSpec)
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(
+                                    text = "PERMISSION REQUIRED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFF5252)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Tap to grant Body Sensors permission",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Bluetooth & Pairing Settings Card
                 item {
                     Card(
                         onClick = {
-                            if (!isAdvertising) {
-                                bleServer.startAdvertisingAndServer()
+                            val allBleGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
                             } else {
-                                bleServer.stopAdvertisingAndServer()
+                                true
+                            }
+                            if (!allBleGranted) {
+                                permissionLauncher.launch(requiredPermissions)
+                            } else {
+                                if (!isAdvertising) {
+                                    bleServer.startAdvertisingAndServer()
+                                } else {
+                                    bleServer.stopAdvertisingAndServer()
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
@@ -224,7 +267,7 @@ fun CrossPulseWearApp(
                     ) {
                         Column(modifier = Modifier.padding(8.dp)) {
                             Text(
-                                text = "PULSE",
+                                text = "PULSE / HR",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -127,29 +127,36 @@ class HealthBleServer(private val context: Context) {
             return
         }
 
-        // Setup GATT Server
-        gattServer = bluetoothManager.openGattServer(context, gattServerCallback)
-        setupGattService()
+        try {
+            // Setup GATT Server
+            gattServer = bluetoothManager.openGattServer(context, gattServerCallback)
+            setupGattService()
 
-        // Setup Advertiser
-        advertiser = bluetoothAdapter.bluetoothLeAdvertiser
-        if (advertiser == null) {
-            Log.e(TAG, "BLE Advertiser is not supported on this device")
-            return
+            // Setup Advertiser
+            advertiser = bluetoothAdapter.bluetoothLeAdvertiser
+            if (advertiser == null) {
+                Log.e(TAG, "BLE Advertiser is not supported on this device")
+                return
+            }
+
+            val settings = AdvertiseSettings.Builder()
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .setConnectable(true)
+                .build()
+
+            val data = AdvertiseData.Builder()
+                .setIncludeDeviceName(true)
+                .addServiceUuid(ParcelUuid(SERVICE_UUID))
+                .build()
+
+            advertiser?.startAdvertising(settings, data, advertiseCallback)
+            Log.d(TAG, "Requested BLE advertising start...")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SecurityException starting BLE advertising: missing Bluetooth permissions", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception starting BLE advertising", e)
         }
-
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(true)
-            .build()
-
-        val data = AdvertiseData.Builder()
-            .setIncludeDeviceName(true)
-            .addServiceUuid(ParcelUuid(SERVICE_UUID))
-            .build()
-
-        advertiser?.startAdvertising(settings, data, advertiseCallback)
     }
 
     fun stopAdvertisingAndServer() {

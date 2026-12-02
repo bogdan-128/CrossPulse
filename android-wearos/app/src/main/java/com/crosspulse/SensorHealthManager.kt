@@ -52,17 +52,25 @@ class SensorHealthManager(context: Context) : SensorEventListener {
     private val scope = CoroutineScope(Dispatchers.Default)
 
     fun startListening() {
-        heartRateSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        } ?: Log.w("SensorHealthManager", "Heart Rate sensor not available")
+        try {
+            heartRateSensor?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            } ?: Log.w("SensorHealthManager", "Heart Rate sensor not available")
 
-        stepCounterSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        } ?: Log.w("SensorHealthManager", "Step Counter sensor not available")
+            stepCounterSensor?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            } ?: Log.w("SensorHealthManager", "Step Counter sensor not available")
+        } catch (e: SecurityException) {
+            Log.e("SensorHealthManager", "SecurityException registering sensors: missing BODY_SENSORS permission", e)
+        }
     }
 
     fun stopListening() {
-        sensorManager.unregisterListener(this)
+        try {
+            sensorManager.unregisterListener(this)
+        } catch (e: Exception) {
+            Log.e("SensorHealthManager", "Error unregistering sensor listener", e)
+        }
         stopWorkout()
         stopSimulation()
     }
@@ -84,11 +92,9 @@ class SensorHealthManager(context: Context) : SensorEventListener {
             var currentSteps = if (_stepCount.value > 0) _stepCount.value else 1200
             while (isActive) {
                 delay(1500)
-                // Simulate step count increment
                 currentSteps += Random.nextInt(2, 6)
                 _stepCount.value = currentSteps
 
-                // Simulate heart rate fluctuation during walking (e.g. 95 - 118 BPM)
                 val simulatedBpm = Random.nextInt(95, 119)
                 _heartRate.value = simulatedBpm
             }
@@ -130,7 +136,7 @@ class SensorHealthManager(context: Context) : SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (_isSimulating.value) return // Ignore real hardware sensors while in simulation mode
+        if (_isSimulating.value) return
 
         event ?: return
         when (event.sensor.type) {

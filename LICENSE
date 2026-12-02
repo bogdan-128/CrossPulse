@@ -8,3 +8,22 @@ Academic Evaluation Exception:
 Permission is hereby granted to faculty, teaching assistants, and evaluation 
 committees of Universitatea Politehnica Timișoara to view, clone, compile, 
 and execute this software solely for academic grading and review purposes.
+
+Third-Party Components
+----------------------
+This proprietary license applies exclusively to original CrossPulse source code,
+documentation, and original design assets authored by Bogdan Pandele.
+
+Third-party libraries, SDKs, frameworks, build tools, vector resources, fonts,
+and other external components incorporated in or utilized by this repository are
+excluded from this proprietary license and remain governed by their respective
+open-source or vendor licenses.
+
+- Each third-party component remains subject to its own licensing terms.
+- Nothing in this proprietary license revokes, restricts, or alters any rights
+  granted to you under applicable third-party licenses.
+- The copyright claim of Bogdan Pandele does not extend to third-party
+  intellectual property.
+
+See `THIRD_PARTY_NOTICES.md` for a complete inventory of third-party components
+and `THIRD_PARTY_LICENSES/` for their full license texts and legal notices.
